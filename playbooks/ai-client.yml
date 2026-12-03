@@ -1,0 +1,111 @@
+---
+# Install opencode (https://opencode.ai) for the current user and
+# crush (https://github.com/charmbracelet/crush) system-wide on this machine.
+# Run: ansible-playbook opencode.yml -K
+# Upgrade: ansible-playbook opencode.yml -K -e opencode_upgrade=true -e crush_upgrade=true
+- name: Install opencode and crush
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    opencode_installer_url: https://opencode.ai/install
+    opencode_bin_dir: "{{ ansible_env.HOME }}/.opencode/bin"
+    opencode_upgrade: false
+    crush_upgrade: false
+  tasks:
+    - name: Ensure installer dependencies are present
+      ansible.builtin.package:
+        name: [curl, tar, unzip]
+        state: present
+      become: true
+
+    - name: Check for an existing opencode binary
+      ansible.builtin.stat:
+        path: "{{ opencode_bin_dir }}/opencode"
+      register: opencode_bin
+
+    - name: Install opencode
+      when: not opencode_bin.stat.exists or opencode_upgrade | bool
+      block:
+        - name: Create temporary directory for the installer
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: opencode
+          register: opencode_tmp
+
+        - name: Download the official installer
+          ansible.builtin.get_url:
+            url: "{{ opencode_installer_url }}"
+            dest: "{{ opencode_tmp.path }}/install.sh"
+            mode: "0700"
+
+        - name: Run the installer
+          ansible.builtin.command: bash "{{ opencode_tmp.path }}/install.sh"
+          changed_when: true
+
+      always:
+        - name: Remove the installer
+          ansible.builtin.file:
+            path: "{{ opencode_tmp.path }}"
+            state: absent
+          when: opencode_tmp.path is defined
+
+    - name: Put opencode on PATH for bash
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_env.HOME }}/.bashrc"
+        line: 'export PATH="{{ opencode_bin_dir }}:$PATH"'
+        create: true
+        mode: "0644"
+
+    - name: Read installed version
+      ansible.builtin.command: "{{ opencode_bin_dir }}/opencode --version"
+      register: opencode_version
+      changed_when: false
+
+    - name: Show installed version
+      ansible.builtin.debug:
+        msg: "opencode {{ opencode_version.stdout }} installed in {{ opencode_bin_dir }}"
+
+    # Crush comes from Charm's package repository, so apt/dnf handles upgrades
+    - name: Ensure python3-debian is present (needed by deb822_repository)
+      ansible.builtin.apt:
+        name: python3-debian
+        state: present
+      become: true
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Add the Charm apt repository
+      ansible.builtin.deb822_repository:
+        name: charm
+        uris: https://repo.charm.sh/apt/
+        suites: "*"
+        components: "*"
+        signed_by: https://repo.charm.sh/apt/gpg.key
+      become: true
+      when: ansible_facts.os_family == "Debian"
+
+    - name: Add the Charm yum repository
+      ansible.builtin.yum_repository:
+        name: charm
+        description: Charm
+        baseurl: https://repo.charm.sh/yum/
+        gpgcheck: true
+        gpgkey: https://repo.charm.sh/yum/gpg.key
+      become: true
+      when: ansible_facts.os_family == "RedHat"
+
+    - name: Install crush
+      ansible.builtin.package:
+        name: crush
+        state: "{{ 'latest' if crush_upgrade | bool else 'present' }}"
+        update_cache: "{{ ansible_facts.os_family == 'Debian' }}"
+      become: true
+
+    - name: Read crush version
+      ansible.builtin.command: crush --version
+      register: crush_version
+      changed_when: false
+
+    - name: Show crush version
+      ansible.builtin.debug:
+        msg: "{{ crush_version.stdout }}"

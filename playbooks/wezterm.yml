@@ -1,0 +1,60 @@
+---
+  - name: Install WezTerm on localhost
+    hosts: localhost
+    connection: local
+    become: true
+    vars:
+      wezterm_apt_key_url: https://apt.fury.io/wez/gpg.key
+      wezterm_apt_keyring: /usr/share/keyrings/wezterm-fury.gpg
+      wezterm_apt_repo: "deb [signed-by={{ wezterm_apt_keyring }}] https://apt.fury.io/wez/ * *"
+
+    tasks:
+      - name: Ensure prerequisites are present (Debian/Ubuntu)
+        ansible.builtin.apt:
+          name:
+            - curl
+            - gnupg
+            - ca-certificates
+          state: present
+          update_cache: true
+        when: ansible_facts['os_family'] == 'Debian'
+
+      - name: Download WezTerm apt signing key
+        ansible.builtin.get_url:
+          url: "{{ wezterm_apt_key_url }}"
+          dest: /tmp/wezterm-gpg.key
+          mode: "0644"
+        when: ansible_facts['os_family'] == 'Debian'
+
+      - name: Convert WezTerm signing key to keyring format
+        ansible.builtin.shell: >-
+          gpg --yes --dearmor -o {{ wezterm_apt_keyring }} /tmp/wezterm-gpg.key
+        args:
+          creates: "{{ wezterm_apt_keyring }}"
+        when: ansible_facts['os_family'] == 'Debian'
+
+      - name: Add WezTerm apt repository
+        ansible.builtin.apt_repository:
+          repo: "{{ wezterm_apt_repo }}"
+          filename: wezterm
+          state: present
+          update_cache: true
+        when: ansible_facts['os_family'] == 'Debian'
+
+      - name: Install WezTerm (Debian/Ubuntu)
+        ansible.builtin.apt:
+          name: wezterm
+          state: present
+        when: ansible_facts['os_family'] == 'Debian'
+
+      - name: Install WezTerm (macOS via Homebrew cask)
+        community.general.homebrew_cask:
+          name: wezterm
+          state: present
+        when: ansible_facts['os_family'] == 'Darwin'
+        become: false
+
+      - name: Fail on unsupported platforms
+        ansible.builtin.fail:
+          msg: "Unsupported OS family: {{ ansible_facts['os_family'] }}. Install WezTerm manually."
+        when: ansible_facts['os_family'] not in ['Debian', 'Darwin']

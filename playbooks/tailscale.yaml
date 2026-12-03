@@ -1,0 +1,32 @@
+---
+- name: Baseline
+  ansible.builtin.import_playbook: baseline.yml
+
+
+- hosts: localhost
+  connection: local
+  become: true
+  vars:
+    ts_tags: tag:incus
+    ts_oauth_secret: "{{ vault_ts_oauth_secret }}"
+  vars_files: vault.yml
+  tasks:
+    - name: Install Tailscale
+      ansible.builtin.shell: curl -fsSL https://tailscale.com/install.sh | sh
+      args:
+        creates: /usr/bin/tailscale
+
+    - name: Get Tailscale state
+      ansible.builtin.command: tailscale status --json
+      register: ts_status
+      changed_when: false
+      failed_when: false
+
+    - name: Join tailnet
+      ansible.builtin.command: >
+        tailscale up
+        --auth-key={{ ts_oauth_secret }}?ephemeral=false&preauthorized=true
+        --advertise-tags={{ ts_tags }}
+        --ssh
+      when: ts_status.rc != 0 or (ts_status.stdout | from_json).BackendState != 'Running'
+      no_log: true

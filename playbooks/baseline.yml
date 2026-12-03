@@ -28,6 +28,7 @@
           - less
           - wl-clipboard
           - 7zip
+          - openssh-server
         state: present
         update_cache: true
         cache_valid_time: 86400
@@ -44,14 +45,15 @@
         dest: /etc/vim/vmrc.local
         mode: "0644"
 
-    - name: Configure Wayland for screenshot
+    - name: Configure profiles
       ansible.builtin.copy:
         src: "{{ item }}"
-        dest: /etc/profile.d/wayland.sh
+        dest: /etc/profile.d/{{ item }}
         mode: "0644"
       loop:
         - wayland.sh
         - ssh-agent.sh
+        - x11.sh
 
     - name: Install termshot
       ansible.builtin.unarchive:
@@ -60,6 +62,11 @@
         remote_src: true
         include: [termshot]
         mode: "0755"
-        creates: /usr/local/bin/termshot    
+        creates: /usr/local/bin/termshot
+    
+    - name: Create local config directory
+      ansible.builtin.file:
+        path: /root/.config
+        state: directory
 
 

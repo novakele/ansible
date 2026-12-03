@@ -1,0 +1,71 @@
+---
+- name: Baseline
+  ansible.builtin.import_playbook: baseline.yml
+
+- name: Configuring Kali for a pentest
+  hosts: localhost
+  connection: local
+  become: true
+  tasks:
+    - name: Install Rex prerequisites
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+        update_cache: true
+        cache_valid_time: 86400
+
+    - name: Download Rex installer
+      ansible.builtin.get_url:
+        url: https://pkgs.superlogical.com/rex/install.sh
+        dest: /usr/local/share/rex-install.sh
+        mode: "0755"
+
+    - name: Install Rex binary
+      ansible.builtin.command: >-
+        sh /usr/local/share/rex-install.sh --tarball
+      args:
+        creates: /usr/local/bin/rex
+
+    # Sessions run as this account; Rex needs a real login shell for them
+    - name: Create rex service account
+      ansible.builtin.user:
+        name: rex
+        system: true
+        home: /var/lib/rex
+        create_home: true
+        shell: /bin/bash
+
+    - name: Install rex systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/rex.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Rex server
+          Documentation=https://www.superlogical.com/rex/docs/what-is-rex
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          Type=simple
+          User=rex
+          Group=rex
+          WorkingDirectory=/var/lib/rex
+          # rex's default Unix socket lives under XDG_RUNTIME_DIR, which system services lack
+          RuntimeDirectory=rex
+          Environment=XDG_RUNTIME_DIR=/run/rex
+          ExecStart=/usr/local/bin/rex server run --extra-listen http://0.0.0.0:7297 --allow-anonymous
+          Restart=on-failure
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+      register: rex_unit
+
+    - name: Enable and start rex
+      ansible.builtin.systemd:
+        name: rex.service
+        enabled: true
+        daemon_reload: "{{ rex_unit is changed }}"
+        state: "{{ 'restarted' if rex_unit is changed else 'started' }}"

@@ -42,7 +42,7 @@
     - name: Configure system-wide vimrc 
       ansible.builtin.get_url:
         url: https://raw.githubusercontent.com/amix/vimrc/master/vimrcs/basic.vim
-        dest: /etc/vim/vmrc.local
+        dest: /etc/vim/vimrc.local
         mode: "0644"
 
     - name: Configure profiles
